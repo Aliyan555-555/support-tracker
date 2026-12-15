@@ -5,10 +5,11 @@ import { createWebSearch } from "@/lib/ai/search";
 import { presentMessage } from "@/lib/ai/stored";
 import { enforceAiQuota } from "@/lib/ai-quota";
 import { loadClient } from "@/lib/client-access";
-import { updateClientDraft } from "@/lib/client-draft";
+import { claimsResolved, OPEN_TICKET_REQUEST, openClientTicket, requestClientResolution, updateClientDraft } from "@/lib/client-draft";
 import { db } from "@/lib/db";
 import { jsonError, requireSameOrigin } from "@/lib/http";
 
+const CLOSED = ["RESOLVED", "CLOSED"];
 const requestInput = z.object({
   message: z.string().trim().min(1).max(8000),
   conversationId: z.string().cuid().optional(),
@@ -16,7 +17,7 @@ const requestInput = z.object({
 });
 
 /** What the client is told about the request behind a chat. */
-const draftSelect = { select: { status: true, title: true, ticket: { select: { key: true, status: true } } } } as const;
+const draftSelect = { select: { status: true, title: true, resolveRequestedAt: true, ticket: { select: { key: true, status: true } } } } as const;
 
 /** Clients see the answer and public sources only, never internal note or ticket citations. */
 function presentForClient(message: Parameters<typeof presentMessage>[0]) {
@@ -61,6 +62,7 @@ export async function POST(request: Request) {
   if (!config) return jsonError(NOT_CONFIGURED, 503);
 
   let conversation: { id: string; title: string } | null = null;
+  let ticketLinked = false;
   let history: { role: string; content: string; warning: string | null }[] = [];
   if (parsed.data.conversationId) {
     conversation = await db.workspaceAiConversation.findFirst({
@@ -68,12 +70,39 @@ export async function POST(request: Request) {
       select: { id: true, title: true },
     });
     if (!conversation) return jsonError("Conversation not found.", 404);
+    // A resolved or closed ticket ends its chat: any new problem needs a new chat.
+    const linked = await db.clientDraft.findUnique({ where: { conversationId: conversation.id }, select: { ticket: { select: { key: true, status: true } } } });
+    if (linked?.ticket && CLOSED.includes(linked.ticket.status)) return jsonError(`Ticket ${linked.ticket.key} is ${linked.ticket.status.toLowerCase()}. Start a new chat for a new issue.`, 409);
+    ticketLinked = Boolean(linked?.ticket);
     history = (await db.workspaceAiMessage.findMany({
       where: { conversationId: conversation.id },
       orderBy: { createdAt: "desc" },
       take: 6,
       select: { role: true, content: true, warning: true },
     })).reverse();
+  }
+
+  // "It is solved": no AI call is needed. The support team is told and the client is told so.
+  if (conversation && ticketLinked && claimsResolved(parsed.data.message)) {
+    const handled = await db.$transaction(async (transaction) => {
+      const resolution = await requestClientResolution(transaction, { conversationId: conversation!.id, userId: user.id });
+      if (!resolution) return null;
+      await transaction.workspaceAiConversation.update({ where: { id: conversation!.id }, data: { updatedAt: new Date() } });
+      const userMessage = await transaction.workspaceAiMessage.create({ data: { conversationId: conversation!.id, role: "user", content: parsed.data.message } });
+      const reply = resolution.first
+        ? `Glad it is sorted. I have told the support team that ${resolution.key} is resolved. They will confirm and close the ticket, and you will be notified here.`
+        : `The support team already knows that ${resolution.key} is resolved. They will confirm and close it, and you will be notified here.`;
+      const assistantMessage = await transaction.workspaceAiMessage.create({ data: { conversationId: conversation!.id, role: "assistant", content: reply, citations: "[]", trust: "" } });
+      const draft = await transaction.clientDraft.findUnique({ where: { conversationId: conversation!.id }, ...draftSelect });
+      return { userMessage, assistantMessage, draft };
+    });
+    if (handled) {
+      return Response.json({
+        conversation,
+        messages: [presentForClient(handled.userMessage), presentForClient(handled.assistantMessage)],
+        draft: handled.draft,
+      }, { status: 201 });
+    }
   }
 
   const limited = await enforceAiQuota(user.id);
@@ -118,6 +147,7 @@ export async function POST(request: Request) {
   if (request.signal.aborted) return jsonError("The request was cancelled.", 499);
 
   const durationMs = Date.now() - startedAt;
+  let opened: { key: string } | null = null;
   const persisted = await db.$transaction(async (transaction) => {
     const current = conversation
       ? await transaction.workspaceAiConversation.update({ where: { id: conversation.id }, data: { updatedAt: new Date() }, select: { id: true, title: true } })
@@ -125,8 +155,13 @@ export async function POST(request: Request) {
     const userMessage = await transaction.workspaceAiMessage.create({
       data: { conversationId: current.id, role: "user", content: parsed.data.message, createdAt: new Date(startedAt) },
     });
+    // "Please open a ticket": the assistant opens a real one for the client instead of refusing.
+    if (OPEN_TICKET_REQUEST.test(parsed.data.message)) {
+      await updateClientDraft(transaction, { conversationId: current.id, projectId: project.id, message: parsed.data.message, result });
+      opened = await openClientTicket(transaction, { conversationId: current.id, userId: user.id, project });
+    }
     const assistantMessage = await transaction.workspaceAiMessage.create({
-      data: { conversationId: current.id, role: "assistant", content: result.content, citations: JSON.stringify(result.citations), trust: result.trust },
+      data: { conversationId: current.id, role: "assistant", content: opened ? `${result.content}\n\n**Ticket ${opened.key} ${ticketLinked ? "is already open" : "has been opened"}.** The support team has been notified and you will see updates here.` : result.content, citations: JSON.stringify(result.citations), trust: result.trust },
     });
     await updateClientDraft(transaction, { conversationId: current.id, projectId: project.id, message: parsed.data.message, result });
     await transaction.workspaceAiUsageRecord.create({

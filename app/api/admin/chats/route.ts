@@ -17,7 +17,8 @@ export async function GET() {
     db.workspaceAiConversation.findMany({ where: { ...where, draft: { is: { status: "PENDING" } } }, orderBy: { updatedAt: "desc" }, take: 500, select }),
     db.workspaceAiConversation.findMany({ where, orderBy: { updatedAt: "desc" }, take: 500, select }),
   ]);
-  const chats = [...new Map([...waiting, ...recent].map((chat) => [chat.id, chat])).values()]
+  // Notes the client has not turned into a ticket yet are not drafts for admins.
+  const chats = [...new Map([...waiting, ...recent].map((chat) => [chat.id, { ...chat, draft: chat.draft?.status === "COLLECTING" ? null : chat.draft }])).values()]
     .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
   return Response.json({ chats });
 }

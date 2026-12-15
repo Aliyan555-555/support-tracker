@@ -2,6 +2,7 @@ import { z } from "zod";
 import { canAccessProject, canContributeToProject, canManageProject, getCurrentUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { jsonError, requireSameOrigin } from "@/lib/http";
+import { notify, projectStaffIds } from "@/lib/notify";
 
 const updateInput = z.object({
   title: z.string().trim().min(3).max(200).optional(),
@@ -81,7 +82,39 @@ export async function PATCH(request: Request, context: { params: Promise<{ ticke
     await transaction.auditEvent.create({
       data: { actorId: user.id, projectId: existing.projectId, action: "TICKET_UPDATED", entity: "ticket", entityId: ticketId, details: JSON.stringify(changes) },
     });
+    await notifyTicketChange(transaction, existing, updated, changes, user.id);
     return updated;
   });
   return Response.json({ ticket });
+}
+
+const label = (value: string) => { const text = value.replaceAll("_", " ").toLowerCase(); return text.charAt(0).toUpperCase() + text.slice(1); };
+
+/** Tells the people who care about a ticket what just changed, never the person who changed it. */
+async function notifyTicketChange(
+  transaction: Parameters<Parameters<typeof db.$transaction>[0]>[0],
+  before: { id: string; key: string; title: string; projectId: string; reporterId: string; assigneeId: string | null; priority: string },
+  after: { assigneeId: string | null; status: string },
+  changes: Record<string, unknown>,
+  actorId: string,
+) {
+  const base = { ticketId: before.id, projectId: before.projectId };
+  if ("status" in changes) {
+    const reporter = await transaction.user.findUnique({ where: { id: before.reporterId }, select: { role: true } });
+    const status = label(after.status);
+    // Clients hear about every status change; the assignee hears about changes made by others.
+    if (reporter?.role === "CLIENT") {
+      await notify(transaction, [before.reporterId], { kind: "TICKET_STATUS", title: `Your ticket ${before.key} is now ${status}`, body: before.title, ...base });
+    }
+    if (before.assigneeId && before.assigneeId !== before.reporterId) {
+      await notify(transaction, [before.assigneeId].filter((id) => id !== actorId), { kind: "TICKET_STATUS", title: `${before.key} moved to ${status}`, body: before.title, ...base });
+    }
+  }
+  if ("assigneeId" in changes && after.assigneeId && after.assigneeId !== actorId) {
+    await notify(transaction, [after.assigneeId], { kind: "TICKET_ASSIGNED", title: `${before.key} was assigned to you`, body: before.title, ...base });
+  }
+  if (changes.priority === "CRITICAL") {
+    const staff = await projectStaffIds(transaction, before.projectId);
+    await notify(transaction, staff.filter((id) => id !== actorId), { kind: "TICKET_CRITICAL", title: `${before.key} is now Critical`, body: before.title, ...base });
+  }
 }

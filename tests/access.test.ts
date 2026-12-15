@@ -47,25 +47,57 @@ test("the daily AI limit is enforced from usage records", async () => {
   assert.equal((await quota.enforceAiQuota("dev"))?.status, 429);
 });
 
-test("each client chat keeps one draft, and a decided draft stays as decided", async () => {
-  const { updateClientDraft } = await import("../lib/client-draft");
+test("a client opens a real ticket from a chat, once, and notes stay hidden until then", async () => {
+  const { updateClientDraft, openClientTicket } = await import("../lib/client-draft");
   await db.user.create({ data: { id: "client", name: "client", email: "client@test.local", passwordHash: "x", role: "CLIENT" } });
   await db.workspaceAiConversation.create({ data: { id: "chat", userId: "client", projectId: "p", title: "t" } });
-  const turn = (message: string, extra: object = {}) =>
-    db.$transaction((tx) => updateClientDraft(tx, { conversationId: "chat", projectId: "p", message, result: { inScope: true, ticketDraft: null, ...extra } }));
-  const draft = () => db.clientDraft.findUniqueOrThrow({ where: { conversationId: "chat" } });
+  const note = (ticketDraft: object | null, inScope = true) =>
+    db.$transaction((tx) => updateClientDraft(tx, { conversationId: "chat", projectId: "p", message: "x", result: { inScope, ticketDraft } as never }));
+  const open = () => db.$transaction((tx) => openClientTicket(tx, { conversationId: "chat", userId: "client", project: { id: "p", categories: [] } }));
 
-  await turn("hello", { smallTalk: true });
+  assert.equal(await open(), null); // nothing said yet
+  await note(null);
   assert.equal(await db.clientDraft.count(), 0);
-  await turn("export is broken");
-  await turn("it happens every time");
-  assert.equal((await draft()).description, "export is broken\n\nit happens every time");
-  await turn("more", { ticketDraft: { projectId: "p", title: "Export fails", description: "Summary", priority: "HIGH", category: null } });
-  await turn("ignored once the assistant has written the draft");
-  assert.equal((await draft()).description, "Summary");
+  await db.workspaceAiMessage.create({ data: { conversationId: "chat", role: "user", content: "export is broken" } });
+  await note({ projectId: "p", title: "Export fails", description: "Summary", priority: "HIGH", category: null });
+  assert.equal((await db.clientDraft.findUniqueOrThrow({ where: { conversationId: "chat" } })).status, "COLLECTING");
 
-  await db.clientDraft.update({ where: { conversationId: "chat" }, data: { status: "DISMISSED" } });
-  await turn("again", { ticketDraft: { projectId: "p", title: "Changed", description: "Changed", priority: "LOW", category: null } });
-  assert.equal((await draft()).title, "Export fails");
-  assert.equal(await db.clientDraft.count(), 1);
+  const ticket = await open();
+  assert.ok(ticket?.key);
+  assert.equal((await open())?.id, ticket?.id);
+  const created = await db.ticket.findUniqueOrThrow({ where: { id: ticket!.id } });
+  assert.equal(created.title, "Export fails");
+  assert.equal(created.priority, "HIGH");
+  assert.equal(created.reporterId, "client");
+  const draft = await db.clientDraft.findUniqueOrThrow({ where: { conversationId: "chat" } });
+  assert.equal(draft.status, "APPROVED");
+  assert.equal(draft.ticketId, ticket!.id);
+  assert.equal(await db.ticket.count(), 1);
+});
+
+test("the client's 'it is solved' is told to staff once, and only clear claims count", async () => {
+  const { claimsResolved, requestClientResolution } = await import("../lib/client-draft");
+  for (const text of ["resolve hogaya", "close kar do resolved hogiya", "ho gaya, thanks", "it is fixed now", "solved"]) assert.equal(claimsResolved(text), true, text);
+  for (const text of ["not resolved yet", "masla abhi tak hal nahi hua", "is it fixed?", "how do I fix the export", "x".repeat(300) + " resolved"]) assert.equal(claimsResolved(text), false, text);
+
+  // The earlier test left chat "chat" with an open ticket for the client; staff on project "p" are manager and dev.
+  const before = await db.notification.count({ where: { kind: "CLIENT_RESOLVED" } });
+  const first = await db.$transaction((tx) => requestClientResolution(tx, { conversationId: "chat", userId: "client" }));
+  assert.equal(first?.first, true);
+  const second = await db.$transaction((tx) => requestClientResolution(tx, { conversationId: "chat", userId: "client" }));
+  assert.equal(second?.first, false);
+  const sent = await db.notification.findMany({ where: { kind: "CLIENT_RESOLVED" } });
+  assert.equal(sent.length - before > 0, true);
+  assert.equal(sent.every((item) => item.userId !== "client"), true);
+  assert.deepEqual(new Set(sent.map((item) => item.userId)), new Set(["viewer", "dev", "manager"]));
+
+  const ticket = (await db.clientDraft.findUniqueOrThrow({ where: { conversationId: "chat" } })).ticketId!;
+  await db.ticket.update({ where: { id: ticket }, data: { status: "RESOLVED" } });
+  assert.equal(await db.$transaction((tx) => requestClientResolution(tx, { conversationId: "chat", userId: "client" })), null);
+});
+
+test("opening a client ticket notifies the project's staff", async () => {
+  const opened = await db.notification.findMany({ where: { kind: "TICKET_FROM_CLIENT" } });
+  assert.equal(opened.length > 0, true);
+  assert.equal(opened.every((item) => item.userId !== "client" && item.userId !== "outsider"), true);
 });

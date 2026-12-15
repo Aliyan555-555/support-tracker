@@ -37,7 +37,7 @@ export type ChatMessage = {
 };
 export type Conversation = { id: string; title: string; updatedAt: string; preview?: string };
 export type ClientUser = { id: string; name: string; email: string; active: boolean };
-export type ClientDraftStatus = { status: string; title: string; ticket: { key: string; status: string } | null };
+export type ClientDraftStatus = { status: string; title: string; resolveRequestedAt?: string | null; ticket: { key: string; status: string } | null };
 export type AdminChat = {
   id: string; title: string; updatedAt: string; deletedAt: string | null; user: User;
   project: { id: string; name: string; key: string } | null;

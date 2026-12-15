@@ -5,6 +5,7 @@ import { useWorkspace } from "../context";
 import { isOpen, label } from "../lib/format";
 import { isAdmin } from "../lib/permissions";
 import { setParams, useParams } from "../lib/url-state";
+import { NotificationBell } from "../notifications/notification-bell";
 import { Avatar } from "../ui/feedback";
 import { LoadingButton, Spinner } from "../ui/loading";
 
@@ -69,6 +70,7 @@ export function Shell({ view, onSignOut, onError, children }: { view: View; onSi
         <div className="topbar">
           <button type="button" className="icon-btn menu-btn" aria-label="Open menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)}>☰</button>
           <input type="search" className="search" value={get("q")} onChange={(event) => search(event.target.value)} placeholder="Search tickets by key, title, project or person…" aria-label="Search tickets" />
+          <NotificationBell onOpen={(item) => { if (item.ticketId) setParams({ ...CLEAR_FILTERS, view: "tickets", ticket: item.ticketId }); }} />
         </div>
         <div className="content">{children}</div>
       </main>

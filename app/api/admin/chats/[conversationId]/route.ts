@@ -22,5 +22,6 @@ export async function GET(_request: Request, context: { params: Promise<{ conver
     await recordAudit({ actorId: admin.user.id, projectId: chat.projectId ?? undefined, action: "CHAT_HISTORY_VIEWED", entity: "workspace_ai_conversation", entityId: chat.id, details: { ownerId: chat.userId } });
   }
   const { messages, ...rest } = chat;
+  if (rest.draft?.status === "COLLECTING") rest.draft = null;
   return Response.json({ chat: rest, messages: messages.map(presentMessage) });
 }

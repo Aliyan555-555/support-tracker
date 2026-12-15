@@ -6,12 +6,14 @@ import { errorText, request, send } from "../lib/api";
 import { useAiConsent } from "../lib/consent";
 import { date, label } from "../lib/format";
 import type { ClientDraftStatus, User } from "../types";
+import { NotificationBell } from "../notifications/notification-bell";
 import { AiProgress, ConsentNotice, Sources, Warnings } from "../ui/ai";
 import { ErrorState, useToast } from "../ui/feedback";
 import { LoadingButton, Skeleton } from "../ui/loading";
 import { Markdown } from "../ui/markdown";
 import type { Citation } from "@/lib/ai/sources";
 
+const CLOSED = ["RESOLVED", "CLOSED"];
 type ClientMessage = { id: string; role: string; content: string; warning: string | null; citations: Citation[] };
 type ClientChat = { id: string; title: string; updatedAt?: string; draft?: ClientDraftStatus | null };
 type Overview = { conversations: ClientChat[]; project: { name: string; key: string }; configured: boolean };
@@ -19,9 +21,10 @@ type Thread = { id: string; messages: ClientMessage[]; draft: ClientDraftStatus 
 const NEW: Thread = { id: "", messages: [], draft: null };
 
 function requestText(draft: ClientDraftStatus) {
-  if (draft.ticket) return `Ticket ${draft.ticket.key} · ${label(draft.ticket.status)}`;
+  if (draft.ticket) return `Ticket ${draft.ticket.key} · ${label(draft.ticket.status)}${draft.resolveRequestedAt && !CLOSED.includes(draft.ticket.status) ? " · resolution sent" : ""}`;
   if (draft.status === "DISMISSED") return "Reviewed by the support team, no ticket opened";
-  return "Draft sent to the support team for review";
+  if (draft.resolveRequestedAt) return "Resolution sent to the support team";
+  return "Request sent to the support team";
 }
 
 export function ClientPortal({ user, onSignOut }: { user: User; onSignOut: () => Promise<void> }) {
@@ -84,12 +87,39 @@ export function ClientPortal({ user, onSignOut }: { user: User; onSignOut: () =>
     }
   }
 
+  async function submitToSupport() {
+    if (!thread.id || busy) return;
+    try {
+      const result = await send<{ draft: ClientDraftStatus }>("/api/client/chat/submit", "POST", { conversationId: thread.id });
+      const next = { ...thread.draft, ...result.draft } as ClientDraftStatus;
+      setThread((previous) => ({ ...previous, draft: next }));
+      setOverview((previous) => previous && { ...previous, conversations: previous.conversations.map((chat) => chat.id === thread.id ? { ...chat, draft: next } : chat) });
+      notify(`Ticket ${result.draft.ticket?.key ?? ""} opened.`);
+    } catch (error) {
+      notify(errorText(error), "error");
+    }
+  }
+
+  async function markSolved() {
+    if (!thread.id || busy) return;
+    try {
+      await send("/api/client/chat/resolve", "POST", { conversationId: thread.id });
+      const marked = { ...thread.draft, resolveRequestedAt: new Date().toISOString() } as ClientDraftStatus;
+      setThread((previous) => ({ ...previous, draft: marked }));
+      notify("The support team was told it is solved. They will confirm and close the ticket.");
+    } catch (error) {
+      notify(errorText(error), "error");
+    }
+  }
+
   const ready = Boolean(overview?.configured);
+  const ticketClosed = Boolean(thread.draft?.ticket && CLOSED.includes(thread.draft.ticket.status));
 
   return (
     <div className="portal">
       <header className="portal-bar">
         <div className="brand brand-dark"><span className="brand-mark">ST</span><strong>{overview?.project.name ?? "Support"}</strong></div>
+        <NotificationBell />
         <span className="muted">{user.name}</span>
         <LoadingButton className="btn btn-small" loadingText="Signing out…" onAction={onSignOut} onError={(text) => notify(text, "error")}>Sign out</LoadingButton>
       </header>
@@ -117,7 +147,13 @@ export function ClientPortal({ user, onSignOut }: { user: User; onSignOut: () =>
           <section className="card chat">
             <header className="chat-header">
               <h2>{overview?.conversations.find((chat) => chat.id === thread.id)?.title ?? "New chat"}</h2>
-              {thread.draft && <span className="pill">{requestText(thread.draft)}</span>}
+              {thread.draft && thread.draft.status !== "COLLECTING" && <span className="pill">{requestText(thread.draft)}</span>}
+              {thread.draft?.ticket && !ticketClosed && !thread.draft.resolveRequestedAt && !busy && (
+                <LoadingButton className="btn btn-small" loadingText="Sending…" onAction={markSolved} onError={(text) => notify(text, "error")}>Problem solved</LoadingButton>
+              )}
+              {thread.id && (!thread.draft || thread.draft.status === "COLLECTING") && !busy && (
+                <LoadingButton className="btn btn-small btn-primary" loadingText="Opening…" onAction={submitToSupport} onError={(text) => notify(text, "error")}>Open ticket</LoadingButton>
+              )}
             </header>
             <div className="chat-list" ref={list} aria-live="polite">
               {(opening || (!overview && !overviewError)) && <Skeleton rows={4} variant="text" />}
@@ -143,8 +179,9 @@ export function ClientPortal({ user, onSignOut }: { user: User; onSignOut: () =>
                 </>
               )}
             </div>
-            {ready && !consent && <ConsentNotice onAccept={accept} />}
-            <Composer value={draft} onChange={setDraft} onSend={() => void ask(draft.trim())} projects={[]} disabled={!ready || !consent || Boolean(opening)} busy={busy} placeholder="Describe your question or problem…" />
+            {ticketClosed && <p className="chat-locked">Ticket {thread.draft!.ticket!.key} is {label(thread.draft!.ticket!.status).toLowerCase()}. This chat is closed. Start a new chat for a new issue.</p>}
+            {ready && !consent && !ticketClosed && <ConsentNotice onAccept={accept} />}
+            {!ticketClosed && <Composer value={draft} onChange={setDraft} onSend={() => void ask(draft.trim())} projects={[]} disabled={!ready || !consent || Boolean(opening)} busy={busy} placeholder="Describe your question or problem…" />}
           </section>
         </div>
       </main>
