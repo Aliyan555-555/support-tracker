@@ -10,7 +10,9 @@
     "db:seed-demo": "tsx scripts/seed-demo.ts",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "tsx --test \"tests/*.test.ts\"",
+    "eval:assistant": "tsx --env-file=.env scripts/eval-assistant.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.19.0",

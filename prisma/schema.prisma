@@ -27,6 +27,7 @@ model User {
   aiUsage                AiUsageRecord[]
   workspaceConversations WorkspaceAiConversation[]
   workspaceAiUsage       WorkspaceAiUsageRecord[]
+  attachments            Attachment[]
 }
 
 model Session {
@@ -41,20 +42,23 @@ model Session {
 }
 
 model Project {
-  id               String            @id @default(cuid())
+  id               String                    @id @default(cuid())
   name             String
-  key              String            @unique
-  description      String            @default("")
-  technologyTags   String            @default("[]")
-  archived         Boolean           @default(false)
-  nextTicketNumber Int               @default(1)
-  createdAt        DateTime          @default(now())
-  updatedAt        DateTime          @updatedAt
+  key              String                    @unique
+  description      String                    @default("")
+  technologyTags   String                    @default("[]")
+  archived         Boolean                   @default(false)
+  nextTicketNumber Int                       @default(1)
+  moodleVersion    String                    @default("")
+  createdAt        DateTime                  @default(now())
+  updatedAt        DateTime                  @updatedAt
   members          ProjectMember[]
   categories       ProjectCategory[]
   tickets          Ticket[]
   knowledgeNotes   KnowledgeNote[]
   auditEvents      AuditEvent[]
+  clientChats      WorkspaceAiConversation[]
+  clientDrafts     ClientDraft[]
 }
 
 model ProjectMember {
@@ -100,7 +104,9 @@ model Ticket {
   comments     TicketComment[]
   events       TicketEvent[]
   conversation AiConversation?
+  attachments  Attachment[]
   aiUsage      AiUsageRecord[]
+  clientDraft  ClientDraft?
 
   @@unique([projectId, key])
   @@index([projectId, status, updatedAt])
@@ -133,14 +139,17 @@ model TicketEvent {
 }
 
 model KnowledgeNote {
-  id        String   @id @default(cuid())
-  projectId String
-  title     String
-  content   String
-  archived  Boolean  @default(false)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  id            String   @id @default(cuid())
+  projectId     String
+  title         String
+  content       String
+  status        String   @default("VERIFIED")
+  source        String   @default("HUMAN")
+  archived      Boolean  @default(false)
+  clientVisible Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@index([projectId, archived])
 }
@@ -188,12 +197,41 @@ model WorkspaceAiConversation {
   id        String               @id @default(cuid())
   userId    String
   title     String               @default("New chat")
+  // Set for client chats only. Team chats span every project the person can access.
+  projectId String?
+  // Removing a chat only hides it from its owner; admins keep the history.
+  deletedAt DateTime?
   createdAt DateTime             @default(now())
   updatedAt DateTime             @updatedAt
   user      User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
   messages  WorkspaceAiMessage[]
+  project   Project?             @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  draft     ClientDraft?
 
   @@index([userId, updatedAt])
+}
+
+/// The ticket a client chat is building up. An admin approves or dismisses it.
+model ClientDraft {
+  id             String                  @id @default(cuid())
+  conversationId String                  @unique
+  projectId      String
+  title          String
+  description    String
+  priority       String                  @default("MEDIUM")
+  category       String?
+  aiWritten      Boolean                 @default(false)
+  status         String                  @default("PENDING")
+  ticketId       String?                 @unique
+  reviewedById   String?
+  reviewedAt     DateTime?
+  createdAt      DateTime                @default(now())
+  updatedAt      DateTime                @updatedAt
+  conversation   WorkspaceAiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  project        Project                 @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  ticket         Ticket?                 @relation(fields: [ticketId], references: [id], onDelete: SetNull)
+
+  @@index([status, updatedAt])
 }
 
 model WorkspaceAiMessage {
@@ -203,6 +241,10 @@ model WorkspaceAiMessage {
   content          String
   citations        String                  @default("[]")
   ticketDraft      String?
+  memoryDraft      String?
+  memoryNoteId     String?
+  trust            String                  @default("")
+  warning          String?
   createdTicketId  String?
   createdTicketKey String?
   createdAt        DateTime                @default(now())
@@ -238,4 +280,19 @@ model AuditEvent {
 
   @@index([projectId, createdAt])
   @@index([entity, entityId, createdAt])
+}
+
+model Attachment {
+  id         String   @id @default(cuid())
+  ticketId   String
+  uploaderId String
+  fileName   String
+  mimeType   String
+  size       Int
+  storageKey String   @unique
+  createdAt  DateTime @default(now())
+  ticket     Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  uploader   User     @relation(fields: [uploaderId], references: [id], onDelete: Restrict)
+
+  @@index([ticketId, createdAt])
 }

@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 export const SESSION_COOKIE = "support_tracker_session";
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 14;
 
-export type AppRole = "SUPER_ADMIN" | "ADMIN" | "PROJECT_MANAGER" | "DEVELOPER" | "VIEWER";
+export type AppRole = "SUPER_ADMIN" | "ADMIN" | "PROJECT_MANAGER" | "DEVELOPER" | "VIEWER" | "CLIENT";
 export type AuthUser = { id: string; name: string; email: string; role: AppRole };
 
 function hashToken(token: string) {
@@ -19,7 +19,8 @@ export async function createSession(userId: string) {
   return { token, expiresAt };
 }
 
-export async function getCurrentUser(): Promise<AuthUser | null> {
+/** Anyone signed in, client accounts included. Only the session and client routes may use this. */
+export async function getSessionUser(): Promise<AuthUser | null> {
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
   if (!token) return null;
@@ -37,6 +38,17 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
     role: session.user.role as AppRole,
   };
 }
+
+/**
+ * The signed-in member of the support team. Client accounts get null here, so every
+ * staff route refuses them without having to remember to check.
+ */
+export async function getCurrentUser(): Promise<AuthUser | null> {
+  const user = await getSessionUser();
+  return user && isStaff(user) ? user : null;
+}
+
+export const isStaff = (user: Pick<AuthUser, "role">) => user.role !== "CLIENT";
 
 export async function revokeCurrentSession() {
   const jar = await cookies();

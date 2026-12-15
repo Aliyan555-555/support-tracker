@@ -2,6 +2,10 @@ export function jsonError(message: string, status: number) {
   return Response.json({ error: message }, { status });
 }
 
+export function clientAddress(request: Request) {
+  return request.headers.get("cf-connecting-ip") ?? request.headers.get("x-forwarded-for")?.split(",")[0].trim() ?? "local";
+}
+
 export function isSameOrigin(request: Request) {
   const origin = request.headers.get("origin");
   if (!origin) return false;

@@ -38,16 +38,15 @@ This only runs against a local SQLite database and refuses to overwrite an exist
 
 These are public demo credentials. Never use them outside a local demo.
 
-## Included in this working increment
+## What is included
 
-- One-time Super Admin bootstrap, email/password sign-in, hashed passwords, opaque hashed session tokens, logout, and account activation.
-- Server-enforced roles and project membership checks for projects, tickets, team access, comments, knowledge, and Admin-only AI routes.
-- Project CRUD with archive, memberships, project roles, categories, and project-scoped text knowledge notes.
-- Ticket creation, search, assignment, status/priority/category updates, comments, activity history, and audit events.
-- Admin-only ticket investigation conversations, project-scoped note retrieval, clarification-first structured AI responses, source citation validation, and provider usage/latency records.
-- A saved, project-wide AI assistant for authenticated team members, restricted to their accessible active projects and grounded in project summaries, tickets, comments, and knowledge notes.
-- AI-prepared ticket drafts with a user-confirmed create action, project-role enforcement, and standard ticket activity/audit records.
-- Visible pending states and disabled repeat actions for asynchronous forms, buttons, and select-based updates.
+- One-time Super Admin bootstrap, email/password sign-in with login throttling, hashed passwords and session tokens, logout, and account activation.
+- Server-enforced roles and project membership checks.
+- Tickets with filters, a board (drag, or a status menu on each card), assignment, comments, activity timeline and file attachments.
+- Possible-duplicate suggestions (computed locally), and on request an AI priority/category suggestion and client reply draft. Nothing is applied or sent automatically.
+- Overview dashboard with ticket ageing and workload charts, and AI usage for Admins.
+- Projects (with Moodle version), memberships, categories and a knowledge base with verified and unverified notes.
+- SupportMate AI chat and Admin ticket investigations.
 
 ## Project-wide AI assistant
 
@@ -57,7 +56,15 @@ Type `@` in the assistant composer to search accessible projects and select one 
 
 SupportMate refuses sexual topics and unrelated requests such as entertainment questions with a fixed notice that it can only help with Moodle and technology. The server enforces this response for detected sexual-topic requests and discards generated content, citations, and ticket drafts for requests the model marks out of scope.
 
-Users who can contribute to a project can explicitly ask SupportMate to remember a durable fact for that project. When the project is clear and the request is permitted, SupportMate creates a project knowledge note that will be available in future assistant context and the Knowledge Base. Read-only members cannot create memories.
+Users who can contribute to a project can ask SupportMate to remember a fact. It only proposes the note; nothing is saved until the user confirms. The note is saved as **unverified** until a project manager or Admin marks it verified.
+
+### Accuracy
+
+- Moodle answers are grounded in a hand-checked reference (`lib/ai/moodle-reference.ts`), then verified notes, tickets and project records. Add a fact there only with its official source.
+- A citation is kept only if its quoted words appear in the source. The server labels each answer: verified reference, project record, web docs or **unverified**.
+- Known false claims (for example `type1=3` as un-enrol) are blocked, and destructive steps carry a warning.
+- No AI system is always right. Test destructive Moodle steps on a staging site.
+- Past wrong answers are listed in [docs/ai-chat-review.md](docs/ai-chat-review.md).
 
 Before sending a message, the user must consent to sending the message and matching project context to the configured AI provider. The assistant uses the server-side `AI_PROVIDER`, `AI_MODEL`, and `AI_API_KEY` settings described below. Do not send passwords, API keys, personal data, or confidential material to an external provider.
 
@@ -65,7 +72,13 @@ When a conversation identifies a new actionable issue, the assistant asks for mi
 
 ## Gemini AI investigation
 
-For local development, the configured model is `gemini-3.5-flash-lite`. A newer model can improve general knowledge but does not guarantee live web updates; Google Search grounding is not enabled. Free-tier usage has limits, availability can change, and Google states that free-tier content may be used to improve its products. Do not send passwords, API keys, personal data, or confidential support content to the free-tier API. Admin investigation requests transmit the ticket description, recent comments, and relevant notes from that same project.
+For local development, the configured model is `gemini-3.5-flash-lite`. Free-tier usage has limits, availability can change, and Google states that free-tier content may be used to improve its products. Keys, passwords, tokens and email addresses that the app recognises are removed before text is sent, but do not rely on that: do not send personal or confidential data. Attachment contents are never sent.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `AI_RATE_PER_MINUTE` | 8 | AI requests per user per minute |
+| `AI_DAILY_LIMIT` | 150 | AI requests per user per 24 hours |
+| `AI_SEARCH_GROUNDING` | false | Gemini search of official Moodle sites when the reference has no match. The live call has not been verified; leave off. |
 
 Put a Gemini API key in the server-only `.env` file and restart the app:
 
@@ -79,14 +92,31 @@ The Gemini adapter uses the native `generateContent` API, structured JSON output
 
 An OpenAI-compatible provider can be used instead by setting `AI_PROVIDER="openai-compatible"` and configuring `AI_BASE_URL`, `AI_MODEL`, and `AI_API_KEY`.
 
-## Current MVP boundaries
+## Attachments
 
-This is the persistent, authenticated core—not yet every phase in the product plan. File upload/document extraction, CSV/PDF import and review, background jobs, SSE streaming, conversation summarization, vector search, duplicate comparison, priority recommendations, split proposals/approvals, notifications, and reporting/usage dashboards remain to be implemented. The current SQLite setup is intended for local development, not production deployment.
+Files are stored in `storage/` (not in git), up to 10 MB each. Allowed: images, PDF, ZIP, DOCX, XLSX, TXT, LOG, CSV and JSON, and the content must match the extension. Back up `storage/` together with the database. Files are not virus scanned.
+
+## Updating an existing install
+
+Stop the running servers, then:
+
+```powershell
+npm install
+npm run db:deploy
+npm run db:generate
+npm run build
+```
+
+## Current boundaries
+
+Not included: document text extraction, CSV/PDF import, background jobs, streaming replies, vector search, notifications, and an SQA review queue for AI answers. Rate limits are kept in memory for a single process. SQLite is intended for local development, not production.
 
 ## Commands
 
 ```powershell
 npm run dev
+npm test
+npm run eval:assistant
 npm run lint
 npx tsc --noEmit
 npm run build

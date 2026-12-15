@@ -7,6 +7,7 @@ import { jsonError, requireSameOrigin } from "@/lib/http";
 const updateInput = z.object({
   name: z.string().trim().min(2).max(100).optional(),
   description: z.string().trim().max(2000).optional(),
+  moodleVersion: z.string().trim().max(40).optional(),
   technologyTags: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
   archived: z.boolean().optional(),
 }).refine((value) => Object.keys(value).length > 0);

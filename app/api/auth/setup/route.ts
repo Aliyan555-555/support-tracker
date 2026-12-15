@@ -3,7 +3,8 @@ import { hash } from "bcryptjs";
 import { z } from "zod";
 import { createSession, SESSION_COOKIE } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { jsonError, requireSameOrigin } from "@/lib/http";
+import { clientAddress, jsonError, requireSameOrigin } from "@/lib/http";
+import { recordHit, retryAfter } from "@/lib/limits";
 
 const setupInput = z.object({
   name: z.string().trim().min(2).max(80),
@@ -19,12 +20,16 @@ export async function POST(request: Request) {
   const configuredToken = process.env.BOOTSTRAP_TOKEN;
   if (!configuredToken) return jsonError("First-admin setup is disabled: BOOTSTRAP_TOKEN is not configured.", 503);
 
+  const attemptKey = `setup:${clientAddress(request)}`;
+  if (retryAfter(attemptKey, 5, 15 * 60_000)) return jsonError("Too many setup attempts. Try again later.", 429);
+
   const parsed = setupInput.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return jsonError("Enter a name, valid email, password with at least 12 characters, and setup token.", 400);
 
   const submitted = Buffer.from(parsed.data.token);
   const expected = Buffer.from(configuredToken);
   if (submitted.length !== expected.length || !timingSafeEqual(submitted, expected)) {
+    recordHit(attemptKey, 15 * 60_000);
     return jsonError("The setup token is not valid.", 403);
   }
 

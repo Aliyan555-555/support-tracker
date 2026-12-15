@@ -51,8 +51,8 @@ export async function PATCH(request: Request, context: { params: Promise<{ ticke
   }
 
   if (parsed.data.assigneeId) {
-    const member = await db.projectMember.findUnique({
-      where: { projectId_userId: { projectId: existing.projectId, userId: parsed.data.assigneeId } },
+    const member = await db.projectMember.findFirst({
+      where: { projectId: existing.projectId, userId: parsed.data.assigneeId, user: { role: { not: "CLIENT" } } },
       select: { id: true },
     });
     if (!member) return jsonError("Assignee must be a project member.", 400);

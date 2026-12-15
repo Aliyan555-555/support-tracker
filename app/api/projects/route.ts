@@ -8,6 +8,7 @@ const projectInput = z.object({
   name: z.string().trim().min(2).max(100),
   key: z.string().trim().toUpperCase().regex(/^[A-Z][A-Z0-9]{1,9}$/),
   description: z.string().trim().max(2000).default(""),
+  moodleVersion: z.string().trim().max(40).default(""),
   technologyTags: z.array(z.string().trim().min(1).max(40)).max(20).default([]),
 });
 
@@ -20,9 +21,10 @@ export async function GET() {
       ...(user.role === "SUPER_ADMIN" ? {} : { members: { some: { userId: user.id } } }),
     },
     orderBy: { updatedAt: "desc" },
-    include: { _count: { select: { tickets: true, members: true } } },
+    include: { _count: { select: { tickets: true, members: { where: { user: { role: { not: "CLIENT" } } } } } }, members: { where: { userId: user.id }, select: { role: true } } },
   });
-  return Response.json({ projects });
+  // The caller's own project role lets the UI offer only actions the server will accept.
+  return Response.json({ projects: projects.map(({ members, ...project }) => ({ ...project, myRole: members[0]?.role ?? null })) });
 }
 
 export async function POST(request: Request) {

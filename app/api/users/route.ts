@@ -17,7 +17,8 @@ export async function GET() {
   if (!actor) return jsonError("Authentication required.", 401);
   if (actor.role !== "SUPER_ADMIN" && actor.role !== "ADMIN") return jsonError("User administration permission required.", 403);
   const users = await db.user.findMany({
-    where: actor.role === "SUPER_ADMIN" ? {} : { role: { not: "SUPER_ADMIN" } },
+    // Client accounts are managed per project, not as team members.
+    where: { role: { notIn: actor.role === "SUPER_ADMIN" ? ["CLIENT"] : ["CLIENT", "SUPER_ADMIN"] } },
     select: { id: true, name: true, email: true, role: true, active: true, createdAt: true },
     orderBy: { name: "asc" },
   });

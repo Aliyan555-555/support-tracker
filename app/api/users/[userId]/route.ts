@@ -21,7 +21,8 @@ export async function PATCH(request: Request, context: { params: Promise<{ userI
   if (userId === actor.id && parsed.data.active === false) return jsonError("You cannot deactivate your own account.", 400);
 
   const existing = await db.user.findUnique({ where: { id: userId }, select: { id: true, role: true } });
-  if (!existing) return jsonError("User not found.", 404);
+  // A client account can never be promoted into the team.
+  if (!existing || existing.role === "CLIENT") return jsonError("User not found.", 404);
   if (existing.role === "SUPER_ADMIN" && (parsed.data.role !== undefined && parsed.data.role !== "SUPER_ADMIN" || parsed.data.active === false)) {
     const otherActiveAdmins = await db.user.count({
       where: { id: { not: userId }, active: true, role: "SUPER_ADMIN" },

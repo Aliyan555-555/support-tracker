@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { findViolations } from "@/lib/ai/guards";
 import { canManageProject, canAccessProject, getCurrentUser } from "@/lib/auth";
 import { recordAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
@@ -30,6 +31,8 @@ export async function POST(request: Request, context: { params: Promise<{ projec
   if (!(await canManageProject(user, projectId))) return jsonError("Project knowledge edit permission required.", 403);
   const parsed = noteInput.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return jsonError("Knowledge note needs a title and at least five characters of content.", 400);
+  const violations = findViolations(`${parsed.data.title}\n${parsed.data.content}`);
+  if (violations.length) return jsonError(`This note repeats a claim known to be wrong. ${violations[0].correction}`, 400);
   const note = await db.knowledgeNote.create({ data: { projectId, ...parsed.data } });
   await recordAudit({ actorId: user.id, projectId, action: "KNOWLEDGE_NOTE_CREATED", entity: "knowledge_note", entityId: note.id });
   return Response.json({ note }, { status: 201 });

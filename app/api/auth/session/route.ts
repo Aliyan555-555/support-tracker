@@ -1,5 +1,5 @@
-import { getCurrentUser } from "@/lib/auth";
+import { getSessionUser } from "@/lib/auth";
 
 export async function GET() {
-  return Response.json({ user: await getCurrentUser() });
+  return Response.json({ user: await getSessionUser() });
 }

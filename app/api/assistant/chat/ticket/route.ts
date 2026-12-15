@@ -39,7 +39,7 @@ export async function POST(request: Request) {
       id: parsed.data.assistantMessageId,
       conversationId: parsed.data.conversationId,
       role: "assistant",
-      conversation: { is: { userId: user.id } },
+      conversation: { is: { userId: user.id, deletedAt: null } },
     },
     select: { id: true, ticketDraft: true, createdTicketId: true, createdTicketKey: true },
   });

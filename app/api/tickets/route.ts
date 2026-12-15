@@ -30,7 +30,7 @@ export async function GET(request: Request) {
   const tickets = await db.ticket.findMany({
     where,
     orderBy: { updatedAt: "desc" },
-    take: 100,
+    take: 500,
     include: {
       project: { select: { id: true, name: true, key: true } },
       reporter: { select: { id: true, name: true } },
@@ -54,8 +54,8 @@ export async function POST(request: Request) {
   if (!projectIsActive) return jsonError("Archived projects cannot receive new tickets.", 409);
 
   if (parsed.data.assigneeId) {
-    const member = await db.projectMember.findUnique({
-      where: { projectId_userId: { projectId: parsed.data.projectId, userId: parsed.data.assigneeId } },
+    const member = await db.projectMember.findFirst({
+      where: { projectId: parsed.data.projectId, userId: parsed.data.assigneeId, user: { role: { not: "CLIENT" } } },
       select: { id: true },
     });
     if (!member) return jsonError("Assignee must be an active member of this project.", 400);

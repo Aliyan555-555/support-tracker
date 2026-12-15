@@ -1,0 +1,19 @@
+services:
+  app:
+    build: .
+    image: support-tracker:latest
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    env_file: .env
+    environment:
+      # Overrides any local DATABASE_URL in .env: the database lives on the data volume.
+      DATABASE_URL: "file:/data/app.db"
+    volumes:
+      - app-data:/data
+      - app-storage:/app/storage
+
+# Back up both volumes together. Run a single instance only (SQLite and in-memory rate limits).
+volumes:
+  app-data:
+  app-storage:
