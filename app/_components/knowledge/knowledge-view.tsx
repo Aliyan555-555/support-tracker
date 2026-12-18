@@ -9,6 +9,7 @@ import { canManage } from "../lib/permissions";
 import { setParams, useParams } from "../lib/url-state";
 import type { Note } from "../types";
 import { Dialog } from "../ui/dialog";
+import { Documents } from "./documents";
 import { EmptyState, ErrorState, PageHeading, useToast } from "../ui/feedback";
 import { LoadingButton, LoadingForm, LoadingSubmitButton, Skeleton } from "../ui/loading";
 
@@ -73,6 +74,7 @@ export function KnowledgeView() {
         <input type="search" value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Search notes…" aria-label="Search notes" />
         <span className="toolbar-count">{busy ? "" : `${visible.length} note${visible.length === 1 ? "" : "s"}`}</span>
       </div>
+      {project && <Documents projectId={projectId} manager={manager} />}
       {state.error && <ErrorState message={state.error} onRetry={() => void load()} />}
       {busy ? <Skeleton rows={3} variant="card" /> : (
         <div className="cards">

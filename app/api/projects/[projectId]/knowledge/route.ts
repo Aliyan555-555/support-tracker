@@ -16,7 +16,7 @@ export async function GET(_request: Request, context: { params: Promise<{ projec
   const { projectId } = await context.params;
   if (!(await canAccessProject(user, projectId))) return jsonError("Project not found.", 404);
   const notes = await db.knowledgeNote.findMany({
-    where: { projectId, archived: false },
+    where: { projectId, archived: false, documentId: null },
     orderBy: { updatedAt: "desc" },
   });
   return Response.json({ notes });

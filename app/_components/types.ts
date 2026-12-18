@@ -24,6 +24,7 @@ export type TicketDetails = Omit<Ticket, "project"> & {
 export type Category = { id: string; name: string };
 export type Member = { id: string; role: string; user: User };
 export type Note = { id: string; title: string; content: string; status: string; source: string; updatedAt: string; clientVisible: boolean };
+export type ProjectDocument = { id: string; fileName: string; mimeType: string; size: number; charCount: number; truncated: boolean; clientVisible: boolean; createdAt: string; uploader: { id: string; name: string }; _count: { parts: number } };
 export type Attachment = { id: string; fileName: string; mimeType: string; size: number; createdAt: string; uploader: { id: string; name: string } };
 export type SimilarTicket = { id: string; key: string; title: string; status: string; score: number };
 

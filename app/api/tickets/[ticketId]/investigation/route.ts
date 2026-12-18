@@ -48,7 +48,7 @@ export async function POST(request: Request, context: { params: Promise<{ ticket
   const conversation = await db.aiConversation.upsert({ where: { ticketId }, create: { ticketId }, update: {}, select: { id: true } });
   const [previous, notes] = await Promise.all([
     db.aiMessage.findMany({ where: { conversationId: conversation.id }, orderBy: { createdAt: "desc" }, take: 6 }),
-    db.knowledgeNote.findMany({ where: { projectId: ticket.projectId, archived: false }, take: 200 }),
+    db.knowledgeNote.findMany({ where: { projectId: ticket.projectId, archived: false }, take: 800 }),
   ]);
 
   const startedAt = Date.now();

@@ -28,6 +28,7 @@ model User {
   workspaceConversations WorkspaceAiConversation[]
   workspaceAiUsage       WorkspaceAiUsageRecord[]
   attachments            Attachment[]
+  uploadedDocuments      ProjectDocument[]
   notifications          Notification[]
 }
 
@@ -57,6 +58,7 @@ model Project {
   categories       ProjectCategory[]
   tickets          Ticket[]
   knowledgeNotes   KnowledgeNote[]
+  documents        ProjectDocument[]
   auditEvents      AuditEvent[]
   clientChats      WorkspaceAiConversation[]
   clientDrafts     ClientDraft[]
@@ -148,11 +150,34 @@ model KnowledgeNote {
   source        String   @default("HUMAN")
   archived      Boolean  @default(false)
   clientVisible Boolean  @default(false)
+  documentId    String?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
   project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  document      ProjectDocument? @relation(fields: [documentId], references: [id], onDelete: Cascade)
 
   @@index([projectId, archived])
+  @@index([documentId])
+}
+
+/// An uploaded PDF/Word/text file. Its text is split into KnowledgeNote parts so the AI can search it.
+model ProjectDocument {
+  id            String   @id @default(cuid())
+  projectId     String
+  uploaderId    String
+  fileName      String
+  mimeType      String
+  size          Int
+  storageKey    String   @unique
+  charCount     Int
+  truncated     Boolean  @default(false)
+  clientVisible Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  uploader      User     @relation(fields: [uploaderId], references: [id], onDelete: Restrict)
+  parts         KnowledgeNote[]
+
+  @@index([projectId, createdAt])
 }
 
 model AiConversation {

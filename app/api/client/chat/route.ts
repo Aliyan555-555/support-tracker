@@ -113,7 +113,7 @@ export async function POST(request: Request) {
     db.knowledgeNote.findMany({
       where: { projectId: project.id, archived: false, clientVisible: true, status: "VERIFIED" },
       orderBy: { updatedAt: "desc" },
-      take: 200,
+      take: 800,
       select: { id: true, projectId: true, title: true, content: true, status: true },
     }),
     db.clientDraft.findMany({
